@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "id": "nightly",
+  "probes": ["os", "kernel", "uptime", "memory", "disks", "listeners", "containers"],
+  "targets": [
+    {
+      "host": "192.0.2.10",
+      "user": "probe",
+      "key_file": "/home/me/.ssh/hostprobe_ed25519",
+      "known_hosts_file": "/home/me/.ssh/hostprobe_known_hosts"
+    }
+  ],
+  "timeout_seconds": 30
+}
