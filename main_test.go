@@ -38,7 +38,7 @@ type fakeHost struct {
 	commands []string
 }
 
-func newSigner(t *testing.T) (ssh.Signer, []byte) {
+func generateKeyPair(t *testing.T) (ssh.Signer, []byte) {
 	t.Helper()
 	_, private, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -57,7 +57,7 @@ func newSigner(t *testing.T) (ssh.Signer, []byte) {
 
 func startHost(t *testing.T, client ssh.PublicKey, replies map[string]reply) *fakeHost {
 	t.Helper()
-	hostKey, _ := newSigner(t)
+	hostKey, _ := generateKeyPair(t)
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -157,16 +157,16 @@ func target(t *testing.T, h *fakeHost, clientKey []byte, listed ssh.PublicKey) T
 	return Target{Host: "127.0.0.1", Port: h.addr().Port, User: "probe", KeyFile: keyFile, KnownHostsFile: knownFile}
 }
 
-func invoke(t *testing.T, req any) (int, []Event) {
+func runRequest(t *testing.T, req any) (int, []Event) {
 	t.Helper()
 	body, err := json.Marshal(req)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return invokeRaw(t, string(body))
+	return runRaw(t, string(body))
 }
 
-func invokeRaw(t *testing.T, body string) (int, []Event) {
+func runRaw(t *testing.T, body string) (int, []Event) {
 	t.Helper()
 	var out bytes.Buffer
 	status := run(strings.NewReader(body), &out)
@@ -199,9 +199,9 @@ var facts = map[string]reply{
 }
 
 func TestCollectsFacts(t *testing.T) {
-	client, clientKey := newSigner(t)
+	client, clientKey := generateKeyPair(t)
 	host := startHost(t, client.PublicKey(), facts)
-	status, events := invoke(t, Request{Version: 1, ID: "run-1", Probes: []string{"os", "kernel"},
+	status, events := runRequest(t, Request{Version: 1, ID: "run-1", Probes: []string{"os", "kernel"},
 		Targets: []Target{target(t, host, clientKey, host.hostKey.PublicKey())}})
 	if status != 0 || len(events) != 4 || events[0].Event != "started" || events[3].Event != "finished" {
 		t.Fatalf("status %d, events %+v", status, events)
@@ -219,10 +219,10 @@ func TestCollectsFacts(t *testing.T) {
 }
 
 func TestSendsNothingToAHostWithAChangedKey(t *testing.T) {
-	client, clientKey := newSigner(t)
+	client, clientKey := generateKeyPair(t)
 	host := startHost(t, client.PublicKey(), facts)
-	other, _ := newSigner(t)
-	status, events := invoke(t, Request{Version: 1, ID: "run-2", Probes: []string{"os"},
+	other, _ := generateKeyPair(t)
+	status, events := runRequest(t, Request{Version: 1, ID: "run-2", Probes: []string{"os"},
 		Targets: []Target{target(t, host, clientKey, other.PublicKey())}})
 	failed := find(events, "host_failed", "")
 	if status != 1 || failed == nil || failed.Error != "host_key_mismatch" {
@@ -234,9 +234,9 @@ func TestSendsNothingToAHostWithAChangedKey(t *testing.T) {
 }
 
 func TestRefusesAHostMissingFromKnownHosts(t *testing.T) {
-	client, clientKey := newSigner(t)
+	client, clientKey := generateKeyPair(t)
 	host := startHost(t, client.PublicKey(), facts)
-	status, events := invoke(t, Request{Version: 1, ID: "run-3", Probes: []string{"os"},
+	status, events := runRequest(t, Request{Version: 1, ID: "run-3", Probes: []string{"os"},
 		Targets: []Target{target(t, host, clientKey, nil)}})
 	failed := find(events, "host_failed", "")
 	if status != 1 || failed == nil || failed.Error != "host_key_unknown" || len(host.ran()) != 0 {
@@ -245,10 +245,10 @@ func TestRefusesAHostMissingFromKnownHosts(t *testing.T) {
 }
 
 func TestReportsARejectedClientKey(t *testing.T) {
-	client, _ := newSigner(t)
-	_, strangerKey := newSigner(t)
+	client, _ := generateKeyPair(t)
+	_, strangerKey := generateKeyPair(t)
 	host := startHost(t, client.PublicKey(), facts)
-	status, events := invoke(t, Request{Version: 1, ID: "run-4", Probes: []string{"os"},
+	status, events := runRequest(t, Request{Version: 1, ID: "run-4", Probes: []string{"os"},
 		Targets: []Target{target(t, host, strangerKey, host.hostKey.PublicKey())}})
 	failed := find(events, "host_failed", "")
 	if status != 1 || failed == nil || failed.Error != "auth_failed" || len(host.ran()) != 0 {
@@ -257,14 +257,14 @@ func TestReportsARejectedClientKey(t *testing.T) {
 }
 
 func TestProbeFailuresDoNotStopTheOtherProbes(t *testing.T) {
-	client, clientKey := newSigner(t)
+	client, clientKey := generateKeyPair(t)
 	host := startHost(t, client.PublicKey(), map[string]reply{
 		"cat /etc/os-release": {output: "ID=debian\n"},
 		"uname -sr":           {output: "garbage\n"},
 		"cat /proc/uptime":    {output: strings.Repeat("x", maxProbeOutput+1)},
 		"df -Pk":              {status: 1},
 	})
-	status, events := invoke(t, Request{Version: 1, ID: "run-5", Probes: []string{"kernel", "uptime", "disks", "os"},
+	status, events := runRequest(t, Request{Version: 1, ID: "run-5", Probes: []string{"kernel", "uptime", "disks", "os"},
 		Targets: []Target{target(t, host, clientKey, host.hostKey.PublicKey())}})
 	want := map[string]string{"kernel": "unparsed_output", "uptime": "output_too_large", "disks": "command_failed", "os": ""}
 	for name, code := range want {
@@ -283,10 +283,10 @@ func TestProbeFailuresDoNotStopTheOtherProbes(t *testing.T) {
 }
 
 func TestStopsAtTheDeadline(t *testing.T) {
-	client, clientKey := newSigner(t)
+	client, clientKey := generateKeyPair(t)
 	host := startHost(t, client.PublicKey(), map[string]reply{"uname -sr": {output: "Linux 1\n", delay: 5 * time.Second}})
 	began := time.Now()
-	status, events := invoke(t, Request{Version: 1, ID: "run-6", Probes: []string{"kernel"}, TimeoutSeconds: 1,
+	status, events := runRequest(t, Request{Version: 1, ID: "run-6", Probes: []string{"kernel"}, TimeoutSeconds: 1,
 		Targets: []Target{target(t, host, clientKey, host.hostKey.PublicKey())}})
 	if ev := find(events, "probe", "kernel"); status != 1 || ev == nil || ev.Error != "timeout" {
 		t.Fatalf("status %d, events %+v", status, events)
@@ -297,7 +297,7 @@ func TestStopsAtTheDeadline(t *testing.T) {
 }
 
 func TestProbesSeveralHosts(t *testing.T) {
-	client, clientKey := newSigner(t)
+	client, clientKey := generateKeyPair(t)
 	var targets []Target
 	for range 3 {
 		host := startHost(t, client.PublicKey(), facts)
@@ -307,7 +307,7 @@ func TestProbesSeveralHosts(t *testing.T) {
 	unreachable := target(t, dead, clientKey, dead.hostKey.PublicKey())
 	dead.listener.Close()
 	targets = append(targets, unreachable)
-	status, events := invoke(t, Request{Version: 1, ID: "run-7", Probes: []string{"os"}, Targets: targets, Parallel: 2})
+	status, events := runRequest(t, Request{Version: 1, ID: "run-7", Probes: []string{"os"}, Targets: targets, Parallel: 2})
 	answered := map[string]bool{}
 	for _, ev := range events {
 		if ev.Event == "probe" && ev.Error == "" {
@@ -341,7 +341,7 @@ func TestRejectsRequestsItDoesNotUnderstand(t *testing.T) {
 		"oversized document": valid + strings.Repeat(" ", maxRequestSize),
 	}
 	for name, body := range cases {
-		status, events := invokeRaw(t, body)
+		status, events := runRaw(t, body)
 		if status != 2 || len(events) != 1 || events[0].Event != "rejected" || events[0].Error != "bad_request" {
 			t.Errorf("%s: status %d, events %+v", name, status, events)
 		}
