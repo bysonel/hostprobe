@@ -8,8 +8,8 @@ go build -o hostprobe .
 ```
 
 ```json
-{"id":"nightly","seq":2,"event":"probe","host":"192.0.2.10:22","probe":"os","data":{"id":"debian","name":"Debian 13","version":"13"}}
-{"id":"nightly","seq":3,"event":"probe","host":"192.0.2.10:22","probe":"containers","error":"command_failed"}
+{"id":"nightly","seq":2,"event":"probe","host":"192.0.2.10:22","probe":"os","data":{"id":"debian","name":"Debian 13","version":"13"},"duration_ms":38}
+{"id":"nightly","seq":3,"event":"probe","host":"192.0.2.10:22","probe":"containers","error":"command_failed","duration_ms":41}
 ```
 
 ## What it will and will not do
@@ -68,6 +68,8 @@ host_failed  the connection to a host failed, with an error code
 finished     host count and how many had a failure
 rejected     the request was not accepted, and nothing was contacted
 ```
+
+`probe`, `host_failed`, and `finished` carry `duration_ms`: how long the probe, the connection attempt, or the whole run took.
 
 Error codes: `bad_request`, `key_unreadable`, `known_hosts_unreadable`, `host_key_unknown`, `host_key_mismatch`, `auth_failed`, `unreachable`, `timeout`, `connection_lost`, `output_too_large`, `command_failed`, `unparsed_output`.
 

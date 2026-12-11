@@ -347,3 +347,34 @@ func TestRejectsRequestsItDoesNotUnderstand(t *testing.T) {
 		}
 	}
 }
+
+func TestReportsHowLongEachStepTook(t *testing.T) {
+	client, clientKey := generateKeyPair(t)
+	host := startHost(t, client.PublicKey(), map[string]reply{
+		"cat /etc/os-release": {output: "ID=debian\n", delay: 300 * time.Millisecond},
+		"uname -sr":           {output: "Linux 6.12.0\n"},
+	})
+	good := target(t, host, clientKey, host.hostKey.PublicKey())
+	missing := target(t, host, clientKey, nil)
+	_, events := runRequest(t, Request{Version: 1, ID: "run-9", Probes: []string{"os", "kernel"}, Parallel: 1,
+		Targets: []Target{good, missing}})
+
+	slow, fast := find(events, "probe", "os"), find(events, "probe", "kernel")
+	if slow == nil || slow.DurationMS == nil || *slow.DurationMS < 300 || *slow.DurationMS > 2000 {
+		t.Fatalf("os event %+v", slow)
+	}
+	if fast == nil || fast.DurationMS == nil || *fast.DurationMS >= 300 {
+		t.Fatalf("kernel event %+v", fast)
+	}
+	failed := find(events, "host_failed", "")
+	if failed == nil || failed.DurationMS == nil {
+		t.Fatalf("host_failed event %+v", failed)
+	}
+	last := events[len(events)-1]
+	if last.Event != "finished" || last.DurationMS == nil || *last.DurationMS < *slow.DurationMS {
+		t.Fatalf("finished event %+v", last)
+	}
+	if started := events[0]; started.DurationMS != nil {
+		t.Fatalf("started event %+v", started)
+	}
+}

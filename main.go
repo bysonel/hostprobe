@@ -29,6 +29,14 @@ type Event struct {
 	Detail string `json:"detail,omitempty"`
 	Hosts  *int   `json:"hosts,omitempty"`
 	Failed *int   `json:"failed,omitempty"`
+	// DurationMS is how long the probe, the failed connection attempt, or the
+	// whole run took, in milliseconds.
+	DurationMS *int64 `json:"duration_ms,omitempty"`
+}
+
+func since(began time.Time) *int64 {
+	ms := time.Since(began).Milliseconds()
+	return &ms
 }
 
 type emitter struct {
@@ -57,14 +65,16 @@ func code(err error) string {
 // probeHost reports one event per probe and returns false if anything failed.
 func probeHost(ctx context.Context, out *emitter, t Target, names []string) bool {
 	host := net.JoinHostPort(t.Host, strconv.Itoa(t.Port))
+	began := time.Now()
 	client, err := connect(ctx, t)
 	if err != nil {
-		out.emit(Event{Event: "host_failed", Host: host, Error: code(err)})
+		out.emit(Event{Event: "host_failed", Host: host, Error: code(err), DurationMS: since(began)})
 		return false
 	}
 	defer client.Close()
 	ok := true
 	for _, name := range names {
+		began := time.Now()
 		output, err := runCommand(ctx, client, probes[name].command)
 		var data any
 		if err == nil {
@@ -74,10 +84,10 @@ func probeHost(ctx context.Context, out *emitter, t Target, names []string) bool
 		}
 		if err != nil {
 			ok = false
-			out.emit(Event{Event: "probe", Host: host, Probe: name, Error: code(err)})
+			out.emit(Event{Event: "probe", Host: host, Probe: name, Error: code(err), DurationMS: since(began)})
 			continue
 		}
-		out.emit(Event{Event: "probe", Host: host, Probe: name, Data: data})
+		out.emit(Event{Event: "probe", Host: host, Probe: name, Data: data, DurationMS: since(began)})
 	}
 	return ok
 }
@@ -96,6 +106,7 @@ func run(in io.Reader, stdout io.Writer) int {
 		return 2
 	}
 	out.id = req.ID
+	began := time.Now()
 	out.emit(Event{Event: "started"})
 
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(req.TimeoutSeconds)*time.Second)
@@ -121,7 +132,7 @@ func run(in io.Reader, stdout io.Writer) int {
 	wg.Wait()
 
 	hosts := len(req.Targets)
-	out.emit(Event{Event: "finished", Hosts: &hosts, Failed: &failed})
+	out.emit(Event{Event: "finished", Hosts: &hosts, Failed: &failed, DurationMS: since(began)})
 	if failed > 0 {
 		return 1
 	}
