@@ -41,14 +41,21 @@ Unknown fields, a second JSON document, and requests over 256 KiB are rejected.
 ## Probes
 
 ```
-os          /etc/os-release: id, version, name
-kernel      uname: system, release
-uptime      seconds since boot
-memory      total, available, and swap in kB
-disks       mounted filesystems with size, used, and available in kB
-listeners   listening TCP sockets (needs ss)
-containers  running Docker containers: name, image, status
+os            /etc/os-release: id, version, name
+kernel        uname: system, release
+uptime        seconds since boot
+memory        total, available, and swap in kB
+disks         mounted filesystems with size, used, and available in kB
+listeners     listening TCP sockets (needs ss)
+containers    running Docker containers: name, image, status
+cpu           logical CPU count, model, and 1, 5, and 15 minute load averages
+failed_units  systemd units in the failed state: name, load, active, sub, description
+time          host clock offset from this machine in ms, time zone, NTP sync
 ```
+
+- `cpu` can report an empty model, because some ARM kernels do not print one.
+- `failed_units` needs systemd. A user other than root also needs D-Bus running on the host.
+- `time` compares the host clock with the clock of the machine running hostprobe when the reply arrives, so the offset includes the network delay. The time zone and NTP state come from `timedatectl show` (systemd 239 or later) and are left out when it is not available.
 
 A probe keeps at most 256 KiB of output. Anything larger fails with `output_too_large`.
 
