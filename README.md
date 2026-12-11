@@ -55,7 +55,7 @@ time          host clock offset from this machine in ms, time zone, NTP sync
 
 - `cpu` can report an empty model, because some ARM kernels do not print one.
 - `failed_units` needs systemd. A user other than root also needs D-Bus running on the host.
-- `time` compares the host clock with the clock of the machine running hostprobe when the reply arrives, so the offset includes the network delay. The time zone and NTP state come from `timedatectl show` (systemd 239 or later) and are left out when it is not available.
+- `time` compares the host clock with the clock of the machine running hostprobe when the reply arrives, so the offset includes the network delay. BusyBox hosts report whole seconds, so their offset can be up to one second lower. The time zone and NTP state come from `timedatectl show` (systemd 239 or later) and are left out when it is not available.
 
 A probe keeps at most 256 KiB of output. Anything larger fails with `output_too_large`.
 
