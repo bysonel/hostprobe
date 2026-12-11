@@ -3,6 +3,7 @@ package main
 import (
 	"reflect"
 	"testing"
+	"time"
 )
 
 func TestParsers(t *testing.T) {
@@ -25,6 +26,13 @@ func TestParsers(t *testing.T) {
 		{"containers", `{"Names":"web","Image":"nginx:1.27","Status":"Up 3 hours"}` + "\n",
 			[]Container{{"web", "nginx:1.27", "Up 3 hours"}}},
 		{"containers", "", []Container{}},
+		{"cpu", "0.52 0.58 1.25 1/467 12345\nprocessor\t: 0\nmodel name\t: AMD EPYC 7763 64-Core Processor\n\nprocessor\t: 1\nmodel name\t: AMD EPYC 7763 64-Core Processor\n",
+			CPU{LogicalCPUs: 2, Model: "AMD EPYC 7763 64-Core Processor", Load1: 0.52, Load5: 0.58, Load15: 1.25}},
+		{"cpu", "0.00 0.01 0.05 1/90 77\nprocessor : 0\nBogoMIPS : 50.00\nCPU part : 0xd0c\n",
+			CPU{LogicalCPUs: 1, Load5: 0.01, Load15: 0.05}},
+		{"failed_units", "nginx.service loaded failed failed A high performance web server\nbackup.timer loaded failed failed Nightly backup\n",
+			[]Unit{{"nginx.service", "loaded", "failed", "failed", "A high performance web server"}, {"backup.timer", "loaded", "failed", "failed", "Nightly backup"}}},
+		{"failed_units", "", []Unit{}},
 	}
 	for _, c := range cases {
 		got, err := probes[c.probe].parse(c.output)
@@ -36,17 +44,47 @@ func TestParsers(t *testing.T) {
 
 func TestParsersRejectUnexpectedOutput(t *testing.T) {
 	cases := map[string]string{
-		"os":         "VERSION_ID=1\n",
-		"kernel":     "Linux\n",
-		"uptime":     "soon\n",
-		"memory":     "MemFree: 5 kB\n",
-		"disks":      "/dev/sda1 1000 400 600 40% /\n",
-		"listeners":  "LISTEN 0 128 nowhere 0.0.0.0:*\n",
-		"containers": "not json\n",
+		"os":           "VERSION_ID=1\n",
+		"kernel":       "Linux\n",
+		"uptime":       "soon\n",
+		"memory":       "MemFree: 5 kB\n",
+		"disks":        "/dev/sda1 1000 400 600 40% /\n",
+		"listeners":    "LISTEN 0 128 nowhere 0.0.0.0:*\n",
+		"containers":   "not json\n",
+		"cpu":          "0.52 0.58 1.25 1/467 12345\n",
+		"failed_units": "0 loaded units listed.\n",
+		"time":         "N\n",
 	}
 	for name, output := range cases {
 		if got, err := probes[name].parse(output); err == nil {
 			t.Errorf("%s accepted %q as %#v", name, output, got)
+		}
+	}
+}
+
+func TestTimeComparesTheHostClockWithOurs(t *testing.T) {
+	t.Cleanup(func() { now = time.Now })
+	now = func() time.Time { return time.Unix(1800000000, 0) }
+	yes, no := true, false
+	cases := []struct {
+		output string
+		want   Time
+	}{
+		{"1800000002.500000000\nTimezone=Asia/Seoul\nNTPSynchronized=yes\n", Time{ClockOffsetMS: 2500, Timezone: "Asia/Seoul", NTPSynchronized: &yes}},
+		{"1799999990.25\nTimezone=UTC\nNTPSynchronized=no\n", Time{ClockOffsetMS: -9750, Timezone: "UTC", NTPSynchronized: &no}},
+		// BusyBox date, which prints nothing for %N, and no timedatectl.
+		{"1800000000.\n", Time{}},
+		{"1800000000.N\n", Time{}},
+	}
+	for _, c := range cases {
+		got, err := parseTime(c.output)
+		if err != nil || !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%q: got %#v, %v; want %#v", c.output, got, err, c.want)
+		}
+	}
+	for _, bad := range []string{"", "soon\n", "1800000000.12x\n", "1800000000\nnot a setting\n"} {
+		if got, err := parseTime(bad); err == nil {
+			t.Errorf("accepted %q as %#v", bad, got)
 		}
 	}
 }
